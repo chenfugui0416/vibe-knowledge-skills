@@ -1,0 +1,6 @@
+renders/
+audio/*.wav
+audio/*.mp3
+__pycache__/
+.DS_Store
+*.pyc

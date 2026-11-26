@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, initial-scale=1">
+<title>v3 · 讲解线稿引擎</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #c { display: block; width: 1080px; height: 1920px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script src="lib/kit.js"></script>
+<script src="lib/things.js"></script>
+<script src="film.js"></script>
+<script>
+/* 引擎入口：只做接线，不放画面逻辑。换片子只换 film.js（新东西加进 lib/things.js）。
+ *
+ * 契约（render.py / check.py 依赖）：
+ *   window.DURATION / window.FPS / window.draw(t) / window.__ready / window.FILM
+ * 每帧固定层级：底 → 场景（film.js 的 scene.draw）→ 页眉 → 字幕 → 暗角颗粒
+ * 网址参数：?lint 关掉字幕与环境动效（给 check.py 用）；?clean 不画字幕与页眉（封面用）；
+ *           ?things 无字剪影表（认物测试）；?play 预览播放。
+ */
+(function () {
+  'use strict';
+  var cv = document.getElementById('c');
+  var ctx = cv.getContext('2d', { alpha: false });
+  var K = window.K, FILM = window.FILM, q = location.search || '';
+  var CLEAN = /[?&]clean\b/.test(q), THINGS = /[?&]things\b/.test(q);
+
+  window.DURATION = FILM.duration;
+  window.FPS = FILM.fps || 30;
+
+  function sceneAt(t) {
+    var s = FILM.scenes;
+    for (var i = 0; i < s.length; i++) if (t < s[i].t1 || i === s.length - 1) return i;
+    return s.length - 1;
+  }
+  function lineAt(t) {
+    var l = FILM.lines;
+    for (var i = 0; i < l.length; i++) if (t >= l[i].t0 && t < l[i].t1) return l[i];
+    return null;
+  }
+
+  function header(t, sc) {
+    K.txt(ctx, '◆', 84, 232, 18, { align: 'left', color: K.P.gold });
+    K.txt(ctx, FILM.series + ' / ' + FILM.title, 112, 232, 25, { align: 'left', color: K.P.goldLo, font: K.SANS, w: 500, track: 3 });
+    K.txt(ctx, sc.chapter || '', 996, 232, 25, { align: 'right', color: K.P.goldLo, font: K.SANS, w: 500, track: 3 });
+    ctx.fillStyle = K.rgba(K.P.gold, 0.14); ctx.fillRect(84, 262, 912, 1.5);
+    ctx.fillStyle = K.rgba(K.P.gold, 0.7); ctx.fillRect(84, 262, 912 * K.clamp(t / FILM.duration, 0, 1), 1.5);
+  }
+
+  function thingsSheet() {
+    var T = window.THINGS, names = Object.keys(T), n = names.length;
+    var cols = n <= 9 ? 3 : (n <= 16 ? 4 : 5);
+    var rows = Math.ceil(n / cols);
+    var cw = 1080 / cols, ch = Math.min(460, (1920 - 380) / rows);
+    ctx.fillStyle = K.P.bg; ctx.fillRect(0, 0, 1080, 1920);
+    for (var i = 0; i < n; i++) {
+      var x = cw * (i % cols) + cw / 2, y = 380 + ch * Math.floor(i / cols) + ch * 0.62;
+      var anchorMid = (names[i] === 'moon' || names[i] === 'satellite' || names[i] === 'openBook' || names[i] === 'hideFrame');
+      var sz = Math.min(ch * 0.62, cw * 0.85);
+      T[names[i]](ctx, x, anchorMid ? y - sz * 0.2 : y, names[i] === 'earth' ? cw * 1.6 : sz, {});
+      K.txt(ctx, String(i + 1) + ' ' + names[i], x, y + ch * 0.30, 20, { color: K.P.faint, font: K.MONO });
+    }
+  }
+
+  window.draw = function (t) {
+    var x = Number(t);
+    if (!isFinite(x) || x < 0) x = 0;
+    if (x > window.DURATION - 1e-6) x = window.DURATION - 1e-6;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0; ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.setLineDash([]);
+    if (THINGS) { thingsSheet(); return; }
+
+    var si = sceneAt(x), sc = FILM.scenes[si], L = FILM.lines;
+    var E = {
+      t: x, u: x - sc.t0, d: sc.t1 - sc.t0,
+      at: function (i) { return x - L[i].t0; },                       /* 第 i 句开始后过了几秒（负数=还没到） */
+      p: function (i) { return K.seg(x, L[i].t0, L[i].t1); },         /* 第 i 句的进度 0..1 */
+      on: function (i) { return x >= L[i].t0; }
+    };
+    K.bg(ctx, x, sc.bg ? sc.bg(x, E) : null);
+
+    /* 场景淡入淡出：首场不淡入（首帧就要有钩子），末场不淡出 */
+    var fin = (si === 0) ? 1 : K.sm(K.seg(E.u, 0, 0.22));
+    var fout = (si === FILM.scenes.length - 1) ? 1 : K.sm(K.seg(E.d - E.u, 0, 0.18));
+    ctx.save();
+    K.drift(ctx, x);
+    ctx.globalAlpha = fin * fout;
+    sc.draw(ctx, x, E);
+    ctx.restore();
+
+    if (!K.LINT && !CLEAN) header(x, sc);
+    if (!CLEAN) K.sub(ctx, lineAt(x), x);
+    K.finish(ctx, x);
+  };
+
+  function play() {
+    var n = Math.round(window.DURATION * window.FPS), f = 0;
+    (function step() { window.draw(f / window.FPS); f = (f + 1) % n; setTimeout(step, 1000 / window.FPS); })();
+  }
+  function ready() {
+    try { for (var i = 0; i < 6; i++) window.draw(window.DURATION * (i + 0.37) / 6); } catch (e) { console.error(e); }
+    window.draw(0);
+    window.__ready = true;
+    if (/[?&]play\b/.test(q)) play();
+  }
+  var loads = [];
+  try {
+    loads = ['700 58px "Songti SC"', '900 120px "Songti SC"', '600 40px "Songti SC"', '500 26px "PingFang SC"', '700 100px Menlo']
+      .map(function (f) { return document.fonts.load(f, '对折42次'); });
+  } catch (e) { loads = []; }
+  Promise.all(loads.map(function (p) { return p.catch(function () { return null; }); }))
+    .then(function () { return (document.fonts && document.fonts.ready) || null; })
+    .then(ready).catch(ready);
+})();
+</script>
+</body>
+</html>
