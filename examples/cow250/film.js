@@ -532,7 +532,7 @@
       /* 手机：就地画（圆角屏 + 金边 + 背光） */
       var pw = 470 * ph, phh = 940 * ph, prx = 540 - pw / 2, pry = 960 - phh / 2;
       ctx.save();
-      ctx.globalAlpha *= ph;
+      ctx.globalAlpha = ph;                       /* 绝对赋值：前面有 alpha 泄漏，乘会变成看不见 */
       var pgl = ctx.createRadialGradient(540, 960, pw * 0.2, 540, 960, phh * 0.68);
       pgl.addColorStop(0, K.rgba(P.gold, 0.30)); pgl.addColorStop(0.55, K.rgba(P.mag, 0.14)); pgl.addColorStop(1, K.rgba(P.mag, 0));
       ctx.fillStyle = pgl; ctx.fillRect(540 - pw * 1.7, 960 - phh * 0.8, pw * 3.4, phh * 1.6);
@@ -548,7 +548,7 @@
       ctx.strokeStyle = K.rgba(P.cream, 0.5); ctx.lineWidth = 1.5; ctx.stroke();
       ctx.restore();
       /* 屏上的一页字 */
-      ctx.save(); ctx.globalAlpha *= sm(seg(a19, 0.55, 1.1));
+      ctx.save(); ctx.globalAlpha = sm(seg(a19, 0.55, 1.1));
       ctx.strokeStyle = K.rgba(P.ink, 0.42); ctx.lineWidth = 4;
       for (i = 0; i < 9; i++) {
         var ly = 770 + i * 40, lw = 236 - (i % 3) * 34;
